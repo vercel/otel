@@ -6,8 +6,10 @@ const MINIFY = true;
 const SOURCEMAP = true;
 
 const MAX_SIZES = {
-  "dist/node/index.js": 300_000, // Increased from original 217KB limit
-  "dist/edge/index.js": 194_000, // Increased from original 185KB limit
+  // 122429 measured, plus 10% rounded up to 5_000.
+  "dist/node/index.js": 135_000,
+  // 122916 measured, plus 10% rounded up to 5_000.
+  "dist/edge/index.js": 140_000,
 };
 
 type ExternalPluginFactory = (external: string[]) => Plugin;
@@ -30,24 +32,6 @@ const externalCjsToEsmPlugin: ExternalPluginFactory = (external) => ({
     }));
   },
 });
-
-// On Edge `eval()` is not allowed. Strip it from the input sources.
-const stripEvalEdge: Plugin = {
-  name: "stripEvalEdge",
-  setup(builder): void {
-    builder.onLoad({ filter: /@protobufjs\/inquire\/index\.js/ }, () => {
-      return {
-        contents: `
-          "use strict";
-          module.exports = inquire;
-          function inquire(moduleName) {
-            return null;
-          }
-        `,
-      };
-    });
-  },
-};
 
 // Unix sockets are Node.js only. Keep the socket client out of the Edge bundle.
 const stubUnixSocketEdge: Plugin = {
@@ -81,7 +65,7 @@ const edgeSupportBanner = {
   }`,
 };
 
-const peerDependencies = ["@opentelemetry/api", "@opentelemetry/api-logs"];
+const peerDependencies = ["@opentelemetry/api"];
 
 async function buildAll(): Promise<void> {
   await Promise.all([
@@ -111,7 +95,6 @@ async function buildAll(): Promise<void> {
       external: ["@opentelemetry/api"],
       plugins: [
         externalCjsToEsmPlugin(["async_hooks", "events", ...peerDependencies]),
-        stripEvalEdge,
         stubUnixSocketEdge,
       ],
     }),

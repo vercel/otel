@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
 import type { VercelRequestContext } from "../vercel-request-context/api";
 import { FilterWhenDrainedSpanProcessor } from "./filter-when-drained-span-processor";
 
