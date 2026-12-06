@@ -66,6 +66,12 @@ Registers the OpenTelemetry SDK with the specified configuration. Configuration 
 
 See [API](https://otel.vercel.sh/api/) for more details.
 
+## 🔍 Debugging
+
+Set `OTEL_LOG_LEVEL` (for example, `OTEL_LOG_LEVEL=debug`) to print diagnostic logs to the console. At the `debug` level, the logs show the configured trace exporter, its protocol and URL, and the result of each OTLP export. By default, `@vercel/otel` does not enable diagnostic logging.
+
+Outside Vercel, when you set no `traceExporter` and no OTLP endpoint, `@vercel/otel` exports traces to `http://localhost:4318/v1/traces`. To see local traces, run an OpenTelemetry collector on port 4318, or set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`.
+
 ## 📝 Changelog
 
 See [CHANGELOG.md](https://otel.vercel.sh/CHANGELOG.md).
