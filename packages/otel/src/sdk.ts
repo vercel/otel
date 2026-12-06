@@ -97,7 +97,7 @@ export class Sdk {
     const configuration = this.configuration;
     const runtime = process.env.NEXT_RUNTIME || "nodejs";
 
-    const disabled = Boolean(env.OTEL_SDK_DISABLED);
+    const disabled = env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true";
 
     // Default is INFO, use environment without defaults to check
     // if the user originally set the environment variable.
