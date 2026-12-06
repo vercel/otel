@@ -18,6 +18,42 @@ import {
 import type { Configuration } from "./types";
 import { Sdk } from "./sdk";
 
+describe("Sdk environment configuration", () => {
+  let sdk: Sdk | undefined;
+
+  afterEach(async () => {
+    await sdk?.shutdown();
+    sdk = undefined;
+    vi.unstubAllEnvs();
+    propagation.disable();
+    trace.disable();
+    context.disable();
+  });
+
+  it.each([
+    ["false", true],
+    ["FALSE", true],
+    [" false ", true],
+    ["0", true],
+    ["", true],
+    ["true", false],
+    ["TRUE", false],
+    [" true ", false],
+  ] as const)("handles OTEL_SDK_DISABLED=%s", (value, recording) => {
+    vi.stubEnv("OTEL_SDK_DISABLED", value);
+    const exporter = new InMemorySpanExporter();
+    sdk = new Sdk({
+      instrumentations: [],
+      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    });
+    sdk.start();
+    const span = trace.getTracer("test").startSpan("configured-sdk");
+    expect(span.isRecording()).toBe(recording);
+    span.end();
+    expect(exporter.getFinishedSpans()).toHaveLength(recording ? 1 : 0);
+  });
+});
+
 describe("Sdk propagators", () => {
   let sdk: Sdk | undefined;
 
