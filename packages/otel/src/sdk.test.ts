@@ -16,6 +16,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import type { Configuration } from "./types";
+import type { VercelRequestContext } from "./vercel-request-context/api";
 import { Sdk } from "./sdk";
 
 describe("Sdk propagators", () => {
@@ -179,5 +180,50 @@ describe("Sdk in a Vercel Daemon", () => {
       "http://collector:4318/v1/traces",
       expect.anything(),
     );
+  });
+});
+
+describe("Sdk flushDelayMillis", () => {
+  const symbol = Symbol.for("@vercel/request-context");
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, symbol);
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    propagation.disable();
+    trace.disable();
+    context.disable();
+  });
+
+  // Guards against one OTLP export per request on a busy instance.
+  it("sends one OTLP export for requests that end within the delay", async () => {
+    vi.stubEnv("VERCEL_OTEL_ENDPOINTS", "1");
+    const fetchMock = vi.fn(() => Promise.resolve(new Response()));
+    vi.stubGlobal("fetch", fetchMock);
+    const waitUntilTasks: Promise<unknown>[] = [];
+    const requestContext: VercelRequestContext = {
+      waitUntil: (task) => {
+        waitUntilTasks.push(typeof task === "function" ? task() : task);
+      },
+      headers: {},
+      url: "/",
+    };
+    Object.defineProperty(globalThis, symbol, {
+      configurable: true,
+      value: { get: (): VercelRequestContext => requestContext },
+    });
+    const sdk = new Sdk({ instrumentations: [], flushDelayMillis: 100 });
+    sdk.start();
+
+    trace.getTracer("test").startSpan("first").end();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    trace.getTracer("test").startSpan("second").end();
+    await Promise.all(waitUntilTasks);
+
+    expect(waitUntilTasks).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await sdk.shutdown();
   });
 });

@@ -100,6 +100,16 @@ export interface Configuration {
    */
   flushTimeoutMillis?: number;
 
+  /**
+   * Delay in milliseconds before the flush of the automatically configured
+   * OTLP exporters that runs after each request. Requests that end within the
+   * delay share one export instead of sending one each, which saves CPU on
+   * instances that serve many requests. Each request's `waitUntil` still waits
+   * for an export that includes its spans, so it can run up to this much
+   * longer. Disabled by default.
+   */
+  flushDelayMillis?: number;
+
   resourceDetectors?: ResourceDetector[];
   autoDetectResources?: boolean;
 

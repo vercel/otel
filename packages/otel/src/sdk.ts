@@ -57,6 +57,7 @@ import { VercelRuntimePropagator } from "./vercel-request-context/propagator";
 import { VercelRuntimeSpanExporter } from "./vercel-request-context/exporter";
 import { getStringFromEnv, getStringListFromEnv } from "./utils/env-parser";
 import { FilterWhenDrainedSpanProcessor } from "./processor/filter-when-drained-span-processor";
+import { toTimeoutMillis } from "./util/timeout";
 
 interface Env {
   OTEL_SDK_DISABLED?: string;
@@ -422,6 +423,11 @@ function parseSpanProcessor(
   configuration: Configuration,
   env: Env,
 ): SpanProcessor[] {
+  const flushDelayMillis = toTimeoutMillis(
+    configuration.flushDelayMillis,
+    "flushDelayMillis",
+  );
+
   return [
     ...(arg ?? ["auto"])
       .flatMap((spanProcessorOrName) => {
@@ -452,6 +458,7 @@ function parseSpanProcessor(
                     socketPath: env.VERCEL_OTEL_SOCKET_PATH,
                   }),
                 ),
+                flushDelayMillis,
               ),
             );
           } else if (process.env.VERCEL_OTEL_ENDPOINTS) {
@@ -478,6 +485,7 @@ function parseSpanProcessor(
             processors.push(
               new FilterWhenDrainedSpanProcessor(
                 new BatchSpanProcessor(exporter),
+                flushDelayMillis,
               ),
             );
           }
@@ -492,6 +500,7 @@ function parseSpanProcessor(
             processors.push(
               new FilterWhenDrainedSpanProcessor(
                 new BatchSpanProcessor(parseTraceExporter(env)),
+                flushDelayMillis,
               ),
             );
           }
