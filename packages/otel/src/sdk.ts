@@ -57,7 +57,6 @@ import { VercelRuntimePropagator } from "./vercel-request-context/propagator";
 import { VercelRuntimeSpanExporter } from "./vercel-request-context/exporter";
 import { getStringFromEnv, getStringListFromEnv } from "./utils/env-parser";
 import { FilterWhenDrainedSpanProcessor } from "./processor/filter-when-drained-span-processor";
-import { SharedFlushSpanProcessor } from "./processor/shared-flush-span-processor";
 import { toTimeoutMillis } from "./util/timeout";
 
 interface Env {
@@ -428,10 +427,6 @@ function parseSpanProcessor(
     configuration.flushDelayMillis,
     "flushDelayMillis",
   );
-  const otlpProcessor = (processor: SpanProcessor): SpanProcessor =>
-    flushDelayMillis
-      ? new SharedFlushSpanProcessor(processor, flushDelayMillis)
-      : processor;
 
   return [
     ...(arg ?? ["auto"])
@@ -456,15 +451,14 @@ function parseSpanProcessor(
               env.VERCEL_OTEL_SOCKET_PATH,
             );
             processors.push(
-              otlpProcessor(
-                new FilterWhenDrainedSpanProcessor(
-                  new BatchSpanProcessor(
-                    new OTLPHttpProtoTraceExporter({
-                      url: "http://localhost/v1/traces",
-                      socketPath: env.VERCEL_OTEL_SOCKET_PATH,
-                    }),
-                  ),
+              new FilterWhenDrainedSpanProcessor(
+                new BatchSpanProcessor(
+                  new OTLPHttpProtoTraceExporter({
+                    url: "http://localhost/v1/traces",
+                    socketPath: env.VERCEL_OTEL_SOCKET_PATH,
+                  }),
                 ),
+                flushDelayMillis,
               ),
             );
           } else if (process.env.VERCEL_OTEL_ENDPOINTS) {
@@ -489,10 +483,9 @@ function parseSpanProcessor(
                 : new OTLPHttpJsonTraceExporter(config);
 
             processors.push(
-              otlpProcessor(
-                new FilterWhenDrainedSpanProcessor(
-                  new BatchSpanProcessor(exporter),
-                ),
+              new FilterWhenDrainedSpanProcessor(
+                new BatchSpanProcessor(exporter),
+                flushDelayMillis,
               ),
             );
           }
@@ -505,10 +498,9 @@ function parseSpanProcessor(
             env.OTEL_EXPORTER_OTLP_ENDPOINT
           ) {
             processors.push(
-              otlpProcessor(
-                new FilterWhenDrainedSpanProcessor(
-                  new BatchSpanProcessor(parseTraceExporter(env)),
-                ),
+              new FilterWhenDrainedSpanProcessor(
+                new BatchSpanProcessor(parseTraceExporter(env)),
+                flushDelayMillis,
               ),
             );
           }

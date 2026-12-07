@@ -11,10 +11,31 @@ let reported = false;
 
 /** @internal */
 export class FilterWhenDrainedSpanProcessor implements SpanProcessor {
-  constructor(private processor: SpanProcessor) {}
+  private pendingFlush: Promise<void> | undefined;
 
+  constructor(
+    private processor: SpanProcessor,
+    private flushDelayMillis?: number,
+  ) {}
+
+  /**
+   * With `flushDelayMillis`, a flush starts that long after the first call,
+   * and every call made before it starts waits for that one. So requests that
+   * end close together share one export, and each caller still waits for a
+   * flush that started after its spans ended.
+   */
   forceFlush(): Promise<void> {
-    return this.processor.forceFlush();
+    if (!this.flushDelayMillis) {
+      return this.processor.forceFlush();
+    }
+
+    this.pendingFlush ??= new Promise<void>((resolve) => {
+      setTimeout(resolve, this.flushDelayMillis);
+    }).then(() => {
+      this.pendingFlush = undefined;
+      return this.processor.forceFlush();
+    });
+    return this.pendingFlush;
   }
 
   shutdown(): Promise<void> {
