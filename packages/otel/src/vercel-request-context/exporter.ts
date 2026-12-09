@@ -64,7 +64,10 @@ interface RuntimeSpan {
 }
 
 interface RuntimePayload {
-  resourceSpans?: { scopeSpans?: { spans?: RuntimeSpan[] }[] }[];
+  resourceSpans?: {
+    resource?: { attributes?: RuntimeKeyValue[] };
+    scopeSpans?: { spans?: RuntimeSpan[] }[];
+  }[];
 }
 
 /**
@@ -74,6 +77,11 @@ interface RuntimePayload {
  */
 function withRuntimeDefaults(data: RuntimePayload): RuntimePayload {
   for (const resourceSpans of data.resourceSpans ?? []) {
+    if (resourceSpans.resource) {
+      resourceSpans.resource.attributes = withoutEmptyValues(
+        resourceSpans.resource.attributes,
+      );
+    }
     for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
       for (const span of scopeSpans.spans ?? []) {
         span.attributes = withoutEmptyValues(span.attributes);

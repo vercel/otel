@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Span } from "@opentelemetry/api";
 import {
+  resourceFromAttributes,
+  type Resource,
+} from "@opentelemetry/resources";
+import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
   TracerProvider,
@@ -26,12 +30,19 @@ interface ReportedSpan extends ReportedList {
 }
 
 interface ReportedPayload {
-  resourceSpans: { scopeSpans: { spans: ReportedSpan[] }[] }[];
+  resourceSpans: {
+    resource: ReportedList;
+    scopeSpans: { spans: ReportedSpan[] }[];
+  }[];
 }
 
-function finishedSpans(build: (span: Span) => void): ReadableSpan[] {
+function finishedSpans(
+  build: (span: Span) => void,
+  resource?: Resource,
+): ReadableSpan[] {
   const memory = new InMemorySpanExporter();
   const provider = new TracerProvider({
+    resource,
     spanProcessors: [new SimpleSpanProcessor({ exporter: memory })],
   });
   const span = provider.getTracer("test").startSpan("op", {
@@ -51,14 +62,17 @@ function finishedSpans(build: (span: Span) => void): ReadableSpan[] {
   return memory.getFinishedSpans();
 }
 
-function reportedSpan(spans: ReadableSpan[]): ReportedSpan | undefined {
+function reportedPayload(spans: ReadableSpan[]): ReportedPayload | undefined {
   const reportSpans = vi.fn<[ReportedPayload], undefined>();
   Object.assign(globalThis, {
     [symbol]: { get: () => ({ telemetry: { reportSpans } }) },
   });
   new VercelRuntimeSpanExporter().export(spans, () => undefined);
-  return reportSpans.mock.calls[0]?.[0].resourceSpans[0]?.scopeSpans[0]
-    ?.spans[0];
+  return reportSpans.mock.calls[0]?.[0];
+}
+
+function reportedSpan(spans: ReadableSpan[]): ReportedSpan | undefined {
+  return reportedPayload(spans)?.resourceSpans[0]?.scopeSpans[0]?.spans[0];
 }
 
 const keys = (list: ReportedList | undefined): string[] =>
@@ -121,5 +135,22 @@ describe("VercelRuntimeSpanExporter", () => {
     );
 
     expect(keys(reported)).toEqual(["kept"]);
+  });
+
+  it("drops null values from resource attributes", () => {
+    const payload = reportedPayload(
+      finishedSpans(
+        () => undefined,
+        resourceFromAttributes({ "service.name": "app", tags: ["a", null] }),
+      ),
+    );
+
+    expect(payload?.resourceSpans[0]?.resource.attributes).toEqual([
+      { key: "service.name", value: { stringValue: "app" } },
+      {
+        key: "tags",
+        value: { arrayValue: { values: [{ stringValue: "a" }] } },
+      },
+    ]);
   });
 });

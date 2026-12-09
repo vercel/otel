@@ -6,9 +6,9 @@ const MINIFY = true;
 const SOURCEMAP = true;
 
 const MAX_SIZES = {
-  // 123071 measured, plus 10% rounded up to 5_000.
+  // 123134 measured, plus 10% rounded up to 5_000.
   "dist/node/index.js": 140_000,
-  // 123558 measured, plus 10% rounded up to 5_000.
+  // 123621 measured, plus 10% rounded up to 5_000.
   "dist/edge/index.js": 140_000,
 };
 
