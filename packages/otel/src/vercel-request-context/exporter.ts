@@ -22,12 +22,11 @@ export class VercelRuntimeSpanExporter implements SpanExporter {
       if (!serializedData) {
         throw new Error("Failed to serialize spans");
       }
-      // Convert back to object format for the Vercel telemetry API
-      const data: unknown = JSON.parse(
+      const data = JSON.parse(
         new TextDecoder().decode(serializedData),
-      );
+      ) as RuntimePayload;
 
-      context.telemetry.reportSpans(data);
+      context.telemetry.reportSpans(withRuntimeDefaults(data));
       resultCallback({ code: ExportResultCode.SUCCESS, error: undefined });
     } catch (e) {
       resultCallback({
@@ -44,4 +43,53 @@ export class VercelRuntimeSpanExporter implements SpanExporter {
   forceFlush?(): Promise<void> {
     return Promise.resolve();
   }
+}
+
+interface RuntimeKeyValue {
+  key: string;
+  value: object;
+}
+
+interface RuntimeSpan {
+  attributes?: RuntimeKeyValue[];
+  events?: { attributes?: RuntimeKeyValue[] }[];
+  links?: { attributes?: RuntimeKeyValue[] }[];
+  status?: { code?: number; message?: string };
+}
+
+interface RuntimePayload {
+  resourceSpans?: { scopeSpans?: { spans?: RuntimeSpan[] }[] }[];
+}
+
+/**
+ * OTLP/JSON omits default values, but the Vercel runtime's decoder requires
+ * `events` and `status.code` and rejects an attribute whose value is `{}`
+ * (a `null` attribute).
+ */
+function withRuntimeDefaults(data: RuntimePayload): RuntimePayload {
+  for (const resourceSpans of data.resourceSpans ?? []) {
+    for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
+      for (const span of scopeSpans.spans ?? []) {
+        span.attributes = withoutEmptyValues(span.attributes);
+        span.events = (span.events ?? []).map((event) => ({
+          ...event,
+          attributes: withoutEmptyValues(event.attributes),
+        }));
+        span.links = span.links?.map((link) => ({
+          ...link,
+          attributes: withoutEmptyValues(link.attributes),
+        }));
+        span.status = { ...span.status, code: span.status?.code ?? 0 };
+      }
+    }
+  }
+  return data;
+}
+
+function withoutEmptyValues(
+  attributes: RuntimeKeyValue[] | undefined,
+): RuntimeKeyValue[] {
+  return (attributes ?? []).filter(
+    ({ value }) => Object.keys(value).length > 0,
+  );
 }

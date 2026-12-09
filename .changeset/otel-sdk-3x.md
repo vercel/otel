@@ -26,9 +26,9 @@ Add support for OpenTelemetry JS SDK 3.x.
 
 ```sh
 npm uninstall @opentelemetry/sdk-trace-base @opentelemetry/api-logs
-npm install @vercel/otel@3 @opentelemetry/api@^1.10.0 @opentelemetry/sdk-trace@^3 \
+npm install @vercel/otel@3 @opentelemetry/api@~1.10.0 @opentelemetry/sdk-trace@^3 \
   @opentelemetry/sdk-logs@^3 @opentelemetry/sdk-metrics@^3 @opentelemetry/resources@^3 \
-  @opentelemetry/instrumentation@^0.300
+  @opentelemetry/instrumentation@~0.302.0
 ```
 
 ### Migrating your code
@@ -81,8 +81,9 @@ What changed:
 
 ### Behavior changes
 
-- Exported spans and span links now carry the OTLP `flags` field (sampled and remote-parent bits) in both `http/protobuf` and `http/json`. Older collectors ignore it.
-- JSON from the OTLP JSON exporter and from `reportSpans` follows proto3 JSON and omits fields that hold their default value: empty `events` and `links`, zero `dropped*Count` fields, and a `status.code` of 0 (`UNSET`). A receiver must treat a missing field as its default. Ids stay hex and timestamps stay decimal-nanosecond strings, as in 2.x.
+- `http/protobuf` exports now carry the OTLP `flags` field on spans and links (sampled and remote-parent bits), as `http/json` and spans sent to Vercel already do since 2.2.1. Older collectors ignore it.
+- The `http/json` exporter follows proto3 JSON and omits fields that hold their default value: empty `events` and `links`, zero `dropped*Count` fields, and a `status.code` of 0 (`UNSET`). A receiver must treat a missing field as its default. Ids stay hex and timestamps stay decimal-nanosecond strings, as in 2.x.
+- Spans sent to Vercel still include `events` and `status.code`, and drop attributes set to `null`.
 - `OTLPHttpProtoTraceExporter` now uses the upstream `ProtobufTraceSerializer`. The encoding is otherwise unchanged apart from `flags`.
 - If spans fail to serialize, the OTLP exporters now report a failed export. Before, they dropped the batch silently.
-- The bundled package no longer includes `protobufjs`. This build is 122,429 bytes for `dist/node/index.js` and 122,916 bytes for `dist/edge/index.js`.
+- The bundled package no longer includes `protobufjs`. This build is 122,826 bytes for `dist/node/index.js` and 123,313 bytes for `dist/edge/index.js`.
