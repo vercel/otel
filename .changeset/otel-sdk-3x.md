@@ -83,7 +83,7 @@ What changed:
 
 - `http/protobuf` exports now carry the OTLP `flags` field on spans and links (sampled and remote-parent bits), as `http/json` and spans sent to Vercel already do since 2.2.1. Older collectors ignore it.
 - The `http/json` exporter follows proto3 JSON and omits fields that hold their default value: empty `events` and `links`, zero `dropped*Count` fields, and a `status.code` of 0 (`UNSET`). A receiver must treat a missing field as its default. Ids stay hex and timestamps stay decimal-nanosecond strings, as in 2.x.
-- Spans sent to Vercel still include `events` and `status.code`, and drop attributes set to `null`.
+- Spans sent to Vercel still include `events` and `status.code`. They drop `null` attribute values, including inside objects and arrays. Byte-array attributes are dropped, as in 2.x.
 - `OTLPHttpProtoTraceExporter` now uses the upstream `ProtobufTraceSerializer`. The encoding is otherwise unchanged apart from `flags`.
 - If spans fail to serialize, the OTLP exporters now report a failed export. Before, they dropped the batch silently.
-- The bundled package no longer includes `protobufjs`. This build is 122,826 bytes for `dist/node/index.js` and 123,313 bytes for `dist/edge/index.js`.
+- The bundled package no longer includes `protobufjs`. This build is 123,071 bytes for `dist/node/index.js` and 123,558 bytes for `dist/edge/index.js`.

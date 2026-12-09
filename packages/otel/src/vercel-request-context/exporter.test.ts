@@ -10,8 +10,13 @@ import { VercelRuntimeSpanExporter } from "./exporter";
 
 const symbol = Symbol.for("@vercel/request-context");
 
+interface ReportedKeyValue {
+  key: string;
+  value: unknown;
+}
+
 interface ReportedList {
-  attributes: { key: string }[];
+  attributes: ReportedKeyValue[];
 }
 
 interface ReportedSpan extends ReportedList {
@@ -76,12 +81,45 @@ describe("VercelRuntimeSpanExporter", () => {
       finishedSpans((span) => {
         span.setAttribute("kept", "v");
         span.setAttribute("gone", null as unknown as string);
-        span.addEvent("ev", { kept: 1, gone: null as unknown as string });
       }),
     );
 
     expect(keys(reported)).toEqual(["kept"]);
-    expect(keys(reported?.events[0])).toEqual(["kept"]);
     expect(keys(reported?.links[0])).toEqual(["ok"]);
+  });
+
+  it("drops null values nested in objects and arrays", () => {
+    const reported = reportedSpan(
+      finishedSpans((span) => {
+        span.setAttribute("user", { id: 1, email: null });
+        span.addEvent("ev", { tags: ["x", null] });
+      }),
+    );
+
+    expect(reported?.attributes).toEqual([
+      {
+        key: "user",
+        value: {
+          kvlistValue: { values: [{ key: "id", value: { intValue: 1 } }] },
+        },
+      },
+    ]);
+    expect(reported?.events[0]?.attributes).toEqual([
+      {
+        key: "tags",
+        value: { arrayValue: { values: [{ stringValue: "x" }] } },
+      },
+    ]);
+  });
+
+  it("drops byte array attributes", () => {
+    const reported = reportedSpan(
+      finishedSpans((span) => {
+        span.setAttribute("kept", "v");
+        span.setAttribute("body", new Uint8Array([1, 2, 3]));
+      }),
+    );
+
+    expect(keys(reported)).toEqual(["kept"]);
   });
 });

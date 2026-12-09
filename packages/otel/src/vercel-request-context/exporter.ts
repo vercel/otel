@@ -45,9 +45,15 @@ export class VercelRuntimeSpanExporter implements SpanExporter {
   }
 }
 
+interface RuntimeAnyValue {
+  arrayValue?: { values: RuntimeAnyValue[] };
+  kvlistValue?: { values: RuntimeKeyValue[] };
+  bytesValue?: string;
+}
+
 interface RuntimeKeyValue {
   key: string;
-  value: object;
+  value: RuntimeAnyValue;
 }
 
 interface RuntimeSpan {
@@ -63,8 +69,8 @@ interface RuntimePayload {
 
 /**
  * OTLP/JSON omits default values, but the Vercel runtime's decoder requires
- * `events` and `status.code` and rejects an attribute whose value is `{}`
- * (a `null` attribute).
+ * `events` and `status.code`. It also rejects `{}` (a `null` value, at any
+ * depth) and `bytesValue`.
  */
 function withRuntimeDefaults(data: RuntimePayload): RuntimePayload {
   for (const resourceSpans of data.resourceSpans ?? []) {
@@ -89,7 +95,29 @@ function withRuntimeDefaults(data: RuntimePayload): RuntimePayload {
 function withoutEmptyValues(
   attributes: RuntimeKeyValue[] | undefined,
 ): RuntimeKeyValue[] {
-  return (attributes ?? []).filter(
-    ({ value }) => Object.keys(value).length > 0,
-  );
+  return (attributes ?? []).flatMap(({ key, value }) => {
+    const runtimeValue = toRuntimeValue(value);
+    return runtimeValue ? [{ key, value: runtimeValue }] : [];
+  });
+}
+
+function toRuntimeValue(value: RuntimeAnyValue): RuntimeAnyValue | undefined {
+  if (Object.keys(value).length === 0 || value.bytesValue !== undefined) {
+    return undefined;
+  }
+  if (value.arrayValue) {
+    return {
+      arrayValue: {
+        values: value.arrayValue.values.flatMap(
+          (item) => toRuntimeValue(item) ?? [],
+        ),
+      },
+    };
+  }
+  if (value.kvlistValue) {
+    return {
+      kvlistValue: { values: withoutEmptyValues(value.kvlistValue.values) },
+    };
+  }
+  return value;
 }
