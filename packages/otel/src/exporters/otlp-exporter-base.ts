@@ -1,95 +1,75 @@
-import type { OTLPExporterError } from "@opentelemetry/otlp-exporter-base";
 import { diag } from "@opentelemetry/api";
 import type { ExportResult } from "@opentelemetry/core";
+import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 import { getStringFromEnv } from "../utils/env-parser";
 import { toTimeoutMillis } from "../util/timeout";
 import type { OTLPExporterConfig } from "./config";
 import { postToSocket } from "./unix-socket";
 
+const DEFAULT_COLLECTOR_URL = "http://localhost:4318/v1/traces";
 const DEFAULT_TIMEOUT_MILLIS = 10_000;
 
 /** @internal */
-export abstract class OTLPExporterEdgeBase<ExportItem, ServiceRequest> {
-  /** @internal */
-  private _headers: Record<string, unknown> | undefined;
-  /** @internal */
-  private _shutdownOnce = { isCalled: false };
-  /** @internal */
-  private _sendingPromises: Promise<void>[] = [];
-  /** @internal */
-  protected url: string;
-  /** @internal */
-  private readonly socketPath: string | undefined;
-  /** @internal */
-  private readonly timeoutMillis: number;
+export interface OtlpEncoding {
+  readonly contentType: string;
+  readonly headers?: Record<string, string>;
+  serialize: (spans: ReadableSpan[]) => Uint8Array | undefined;
+}
 
-  constructor(config: OTLPExporterConfig = {}) {
-    this.url = config.url || this.getDefaultUrl(config);
+/** @internal */
+export class OTLPFetchExporter {
+  private readonly url: string;
+  private readonly headers: Record<string, unknown> | undefined;
+  private readonly socketPath: string | undefined;
+  private readonly timeoutMillis: number;
+  private isShutdown = false;
+  private readonly sending = new Set<Promise<void>>();
+
+  constructor(
+    config: OTLPExporterConfig,
+    private readonly encoding: OtlpEncoding,
+  ) {
+    this.url = config.url || DEFAULT_COLLECTOR_URL;
+    this.headers = config.headers;
     this.socketPath = config.socketPath;
     this.timeoutMillis =
       toTimeoutMillis(config.timeoutMillis, "timeoutMillis") ??
       timeoutMillisFromEnv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT") ??
       timeoutMillisFromEnv("OTEL_EXPORTER_OTLP_TIMEOUT") ??
       DEFAULT_TIMEOUT_MILLIS;
-    if (config.headers) {
-      this._headers = config.headers;
-    }
-    this.onInit();
-  }
-
-  onShutdown(): void {
-    diag.debug("@vercel/otel/otlp: onShutdown");
-  }
-
-  onInit(): void {
-    diag.debug("@vercel/otel/otlp: onInit");
   }
 
   export(
-    items: ExportItem[],
+    spans: ReadableSpan[],
     resultCallback: (result: ExportResult) => void,
   ): void {
-    this.send(
-      items,
-      () => resultCallback({ code: 0 }), // SUCCESS
-      (error: OTLPExporterError) => resultCallback({ code: 1, error }), // FAILED
-    );
-  }
-
-  async forceFlush(): Promise<void> {
-    await Promise.all(this._sendingPromises);
-  }
-
-  async shutdown(): Promise<void> {
-    this._shutdownOnce.isCalled = true;
-    this.onShutdown();
-    await this.forceFlush();
-  }
-
-  send(
-    items: ExportItem[],
-    onSuccess: () => void,
-    onError: (error: OTLPExporterError) => void,
-  ): void {
-    if (this._shutdownOnce.isCalled) {
+    if (this.isShutdown) {
       diag.debug(
         "@vercel/otel/otlp: Shutdown already started. Cannot send objects",
       );
-      onError(new Error("Exporter has been shut down") as OTLPExporterError);
+      resultCallback({
+        code: 1,
+        error: new Error("Exporter has been shut down"),
+      });
       return;
     }
 
-    let body: string | Uint8Array | Blob;
-    let contentType: string;
-    let headers: Record<string, string> | undefined;
+    let body: Uint8Array | undefined;
     try {
-      const message = this.toMessage(this.convert(items));
-      ({ body, contentType, headers } = message);
+      body = this.encoding.serialize(spans);
     } catch (e) {
       diag.warn("@vercel/otel/otlp: failed to serialize spans", e);
-      onError(
-        (e instanceof Error ? e : new Error(String(e))) as OTLPExporterError,
-      );
+      resultCallback({
+        code: 1,
+        error: e instanceof Error ? e : new Error(String(e)),
+      });
+      return;
+    }
+    if (!body) {
+      resultCallback({
+        code: 1,
+        error: new Error("@vercel/otel/otlp: failed to serialize spans"),
+      });
       return;
     }
 
@@ -101,16 +81,16 @@ export abstract class OTLPExporterEdgeBase<ExportItem, ServiceRequest> {
     }, this.timeoutMillis);
 
     const requestHeaders = {
-      ...(this._headers as Record<string, string> | undefined),
-      ...headers,
-      "Content-Type": contentType,
+      ...(this.headers as Record<string, string> | undefined),
+      ...this.encoding.headers,
+      "Content-Type": this.encoding.contentType,
       "User-Agent": "OTel-OTLP-Exporter-JavaScript/0.46.0",
     };
     const request = this.socketPath
       ? postToSocket(
           this.socketPath,
           this.url,
-          body as string | Uint8Array,
+          body,
           requestHeaders,
           controller.signal,
         )
@@ -122,7 +102,6 @@ export abstract class OTLPExporterEdgeBase<ExportItem, ServiceRequest> {
           // @ts-expect-error - this handles a Next.js specific issue
           next: { internal: true },
         }).then((res) => {
-          // Drain the response body.
           void res.arrayBuffer().catch(() => undefined);
           return res.status;
         });
@@ -130,28 +109,30 @@ export abstract class OTLPExporterEdgeBase<ExportItem, ServiceRequest> {
     const promise = request
       .then((status) => {
         diag.debug("@vercel/otel/otlp: onSuccess", status);
-        onSuccess();
+        resultCallback({ code: 0 });
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         diag.error("@vercel/otel/otlp: onError", err);
-        onError(err as OTLPExporterError);
+        resultCallback({
+          code: 1,
+          error: err instanceof Error ? err : new Error(String(err)),
+        });
       })
       .finally(() => {
         clearTimeout(timer);
-        const index = this._sendingPromises.indexOf(promise);
-        this._sendingPromises.splice(index, 1);
+        this.sending.delete(promise);
       });
-
-    this._sendingPromises.push(promise);
+    this.sending.add(promise);
   }
 
-  abstract convert(items: ExportItem[]): ServiceRequest;
-  abstract getDefaultUrl(config: OTLPExporterConfig): string;
-  abstract toMessage(serviceRequest: ServiceRequest): {
-    body: string | Uint8Array | Blob;
-    contentType: string;
-    headers?: Record<string, string>;
-  };
+  async forceFlush(): Promise<void> {
+    await Promise.all(this.sending);
+  }
+
+  async shutdown(): Promise<void> {
+    this.isShutdown = true;
+    await this.forceFlush();
+  }
 }
 
 function timeoutMillisFromEnv(key: string): number | undefined {

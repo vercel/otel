@@ -1,17 +1,17 @@
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FetchInstrumentation } from "./fetch";
 
 describe("FetchInstrumentation http", () => {
   const exporter = new InMemorySpanExporter();
-  const tracerProvider = new BasicTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  const tracerProvider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter })],
   });
   const instrumentation = new FetchInstrumentation();
   instrumentation.setTracerProvider(tracerProvider);

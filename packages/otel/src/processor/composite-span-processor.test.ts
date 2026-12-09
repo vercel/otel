@@ -4,7 +4,7 @@ import type {
   ReadableSpan,
   Span,
   SpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 import type { VercelRequestContext } from "../vercel-request-context/api";
 import { CompositeSpanProcessor } from "./composite-span-processor";
 
