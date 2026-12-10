@@ -233,7 +233,7 @@ export class FetchInstrumentation implements Instrumentation {
   }): Span {
     const resourceNameTemplate = this.config.resourceNameTemplate;
 
-    const attrs = {
+    const attrs: Attributes = {
       [SemanticAttributes.HTTP_METHOD]: method,
       [SemanticAttributes.HTTP_URL]: url.toString(),
       [SemanticAttributes.HTTP_HOST]: url.host,
@@ -241,6 +241,12 @@ export class FetchInstrumentation implements Instrumentation {
       [SemanticAttributes.NET_PEER_NAME]: url.hostname,
       [SemanticAttributes.NET_PEER_PORT]: url.port,
     };
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      const port = url.port || (url.protocol === "https:" ? "443" : "80");
+      attrs[SemanticAttributes.SERVER_ADDRESS] = url.hostname;
+      attrs[SemanticAttributes.SERVER_PORT] = Number(port);
+      attrs[SemanticAttributes.NET_PEER_PORT] = port;
+    }
 
     const resourceName = resourceNameTemplate
       ? resolveTemplate(resourceNameTemplate, attrs)

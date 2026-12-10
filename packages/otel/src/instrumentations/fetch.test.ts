@@ -5,7 +5,15 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { FetchInstrumentation } from "./fetch";
 
 describe("FetchInstrumentation http", () => {
@@ -58,6 +66,35 @@ describe("FetchInstrumentation http", () => {
     instrumentation.instrumentHttp(httpModule, "http:");
 
     expect(await getSpanNames(httpModule)).toEqual([`http GET ${url}`]);
+    expect(exporter.getFinishedSpans()[0]?.attributes).toMatchObject({
+      "server.address": "127.0.0.1",
+      "server.port": (server.address() as AddressInfo).port,
+      "net.peer.name": "127.0.0.1",
+      "net.peer.port": String((server.address() as AddressInfo).port),
+    });
+  });
+
+  it.each([
+    ["https://example.test/path", 443],
+    ["http://example.test/path", 80],
+    ["https://example.test:8443/path", 8443],
+  ] as const)("records the server port for %s", async (input, port) => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null)));
+    vi.stubEnv("NEXT_OTEL_FETCH_DISABLED", "1");
+    try {
+      instrumentation.instrumentFetch();
+      await fetch(input);
+      expect(exporter.getFinishedSpans()[0]?.attributes).toMatchObject({
+        "server.address": "example.test",
+        "server.port": port,
+        "net.peer.name": "example.test",
+        "net.peer.port": String(port),
+      });
+    } finally {
+      instrumentation.disable();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("records one span when get calls the exported request", async () => {

@@ -8,6 +8,8 @@ export const HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED =
   "http.response_content_length_uncompressed";
 export const NET_PEER_PORT = "net.peer.port";
 export const NET_PEER_NAME = "net.peer.name";
+export const SERVER_ADDRESS = "server.address";
+export const SERVER_PORT = "server.port";
 export const CLOUD_REGION = "cloud.region";
 /** @deprecated Use DEPLOYMENT_ENVIRONMENT_NAME instead. */
 export const DEPLOYMENT_ENVIRONMENT = "deployment.environment";
