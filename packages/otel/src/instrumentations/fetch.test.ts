@@ -75,26 +75,51 @@ describe("FetchInstrumentation http", () => {
   });
 
   it.each([
-    ["https://example.test/path", 443],
-    ["http://example.test/path", 80],
-    ["https://example.test:8443/path", 8443],
-  ] as const)("records the server port for %s", async (input, port) => {
-    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null)));
-    vi.stubEnv("NEXT_OTEL_FETCH_DISABLED", "1");
-    try {
-      instrumentation.instrumentFetch();
-      await fetch(input);
-      expect(exporter.getFinishedSpans()[0]?.attributes).toMatchObject({
-        "server.address": "example.test",
-        "server.port": port,
-        "net.peer.name": "example.test",
-        "net.peer.port": String(port),
-      });
-    } finally {
-      instrumentation.disable();
-      vi.unstubAllEnvs();
-      vi.unstubAllGlobals();
-    }
+    ["https://example.test/path", "example.test", 443],
+    ["http://example.test/path", "example.test", 80],
+    ["https://example.test:8443/path", "example.test", 8443],
+    ["http://[::1]:8443/path", "::1", 8443],
+  ] as const)(
+    "records the server address and port for %s",
+    async (input, address, port) => {
+      vi.stubGlobal("fetch", () => Promise.resolve(new Response(null)));
+      vi.stubEnv("NEXT_OTEL_FETCH_DISABLED", "1");
+      try {
+        instrumentation.instrumentFetch();
+        await fetch(input);
+        expect(exporter.getFinishedSpans()[0]?.attributes).toMatchObject({
+          "server.address": address,
+          "server.port": port,
+          "net.peer.name": new URL(input).hostname,
+          "net.peer.port": String(port),
+        });
+      } finally {
+        instrumentation.disable();
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("records the destination from URL and request options", async () => {
+    const httpModule = { ...http };
+    instrumentation.instrumentHttp(httpModule, "http:");
+    const port = (server.address() as AddressInfo).port;
+    const input = "http://localhost:1/jwks";
+    await new Promise<void>((resolve, reject) => {
+      httpModule
+        .get(input, { hostname: "127.0.0.1", port }, (res) => {
+          res.resume();
+          res.on("end", resolve);
+        })
+        .on("error", reject);
+    });
+    expect(exporter.getFinishedSpans()[0]?.attributes).toMatchObject({
+      "server.address": "127.0.0.1",
+      "server.port": port,
+      "net.peer.name": "localhost",
+      "net.peer.port": "1",
+    });
   });
 
   it("records one span when get calls the exported request", async () => {
