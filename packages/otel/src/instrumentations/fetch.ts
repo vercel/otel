@@ -223,6 +223,7 @@ export class FetchInstrumentation implements Instrumentation {
     method = "GET",
     name,
     attributes = {},
+    httpOptions,
   }: {
     tracer: Tracer;
     url: URL;
@@ -230,10 +231,11 @@ export class FetchInstrumentation implements Instrumentation {
     method?: string;
     name?: string;
     attributes?: Attributes;
+    httpOptions?: RequestOptions;
   }): Span {
     const resourceNameTemplate = this.config.resourceNameTemplate;
 
-    const attrs = {
+    const attrs: Attributes = {
       [SemanticAttributes.HTTP_METHOD]: method,
       [SemanticAttributes.HTTP_URL]: url.toString(),
       [SemanticAttributes.HTTP_HOST]: url.host,
@@ -241,6 +243,19 @@ export class FetchInstrumentation implements Instrumentation {
       [SemanticAttributes.NET_PEER_NAME]: url.hostname,
       [SemanticAttributes.NET_PEER_PORT]: url.port,
     };
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      const defaultPort = url.protocol === "https:" ? "443" : "80";
+      const hostname = httpOptions?.hostname || url.hostname;
+      const port = httpOptions?.port ?? url.port;
+      attrs[SemanticAttributes.SERVER_ADDRESS] =
+        hostname.startsWith("[") && hostname.endsWith("]")
+          ? hostname.slice(1, -1)
+          : hostname;
+      attrs[SemanticAttributes.SERVER_PORT] = Number(
+        port || httpOptions?.defaultPort || defaultPort,
+      );
+      attrs[SemanticAttributes.NET_PEER_PORT] = url.port || defaultPort;
+    }
 
     const resourceName = resourceNameTemplate
       ? resolveTemplate(resourceNameTemplate, attrs)
@@ -333,6 +348,7 @@ export class FetchInstrumentation implements Instrumentation {
           url,
           fetchType: "http",
           method: options.method || "GET",
+          httpOptions: options,
         });
 
         if (!span.isRecording() || !isSampled(span.spanContext().traceFlags)) {
