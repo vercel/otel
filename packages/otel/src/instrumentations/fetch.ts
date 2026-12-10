@@ -539,18 +539,21 @@ export class FetchInstrumentation implements Instrumentation {
           headers: req.headers,
         });
         const duration = Date.now() - startTime;
-        span.setAttribute(SemanticAttributes.HTTP_STATUS_CODE, res.status);
-        span.setAttribute("http.response_time", duration);
-        if (attributesFromResponseHeaders) {
-          headersToAttributes(
-            span,
-            attributesFromResponseHeaders,
-            res.headers,
-            FETCH_HEADERS_GETTER,
-          );
-        }
-        if (res.status >= 500) {
-          onError(span, `Status: ${res.status} (${res.statusText})`);
+        // A parent span processor may have ended the span already.
+        if (span.isRecording()) {
+          span.setAttribute(SemanticAttributes.HTTP_STATUS_CODE, res.status);
+          span.setAttribute("http.response_time", duration);
+          if (attributesFromResponseHeaders) {
+            headersToAttributes(
+              span,
+              attributesFromResponseHeaders,
+              res.headers,
+              FETCH_HEADERS_GETTER,
+            );
+          }
+          if (res.status >= 500) {
+            onError(span, `Status: ${res.status} (${res.statusText})`);
+          }
         }
 
         // Flush body, but non-blocking.
@@ -572,14 +575,16 @@ export class FetchInstrumentation implements Instrumentation {
               }
             },
           );
-        } else {
+        } else if (span.isRecording()) {
           span.end();
         }
 
         return res;
       } catch (e) {
-        onError(span, e);
-        span.end();
+        if (span.isRecording()) {
+          onError(span, e);
+          span.end();
+        }
         throw e;
       }
     };
