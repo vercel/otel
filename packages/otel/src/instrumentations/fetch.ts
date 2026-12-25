@@ -367,27 +367,31 @@ export class FetchInstrumentation implements Instrumentation {
             "response",
             (res: IncomingMessage & { aborted?: boolean }) => {
               const duration = Date.now() - startTime;
-              span.setAttribute("http.response_time", duration);
+              // The span has already ended if its root span ended before the
+              // response arrived.
+              if (span.isRecording()) {
+                span.setAttribute("http.response_time", duration);
 
-              if (res.statusCode !== undefined) {
-                span.setAttribute(
-                  SemanticAttributes.HTTP_STATUS_CODE,
-                  res.statusCode,
-                );
-                if (res.statusCode >= 500) {
-                  onError(span, `Status: ${res.statusCode}`);
+                if (res.statusCode !== undefined) {
+                  span.setAttribute(
+                    SemanticAttributes.HTTP_STATUS_CODE,
+                    res.statusCode,
+                  );
+                  if (res.statusCode >= 500) {
+                    onError(span, `Status: ${res.statusCode}`);
+                  }
+                } else {
+                  onError(span, "Response status code is undefined");
                 }
-              } else {
-                onError(span, "Response status code is undefined");
-              }
 
-              if (attributesFromResponseHeaders) {
-                headersToAttributes(
-                  span,
-                  attributesFromResponseHeaders,
-                  res.headers,
-                  HTTP_HEADERS_GETTER,
-                );
+                if (attributesFromResponseHeaders) {
+                  headersToAttributes(
+                    span,
+                    attributesFromResponseHeaders,
+                    res.headers,
+                    HTTP_HEADERS_GETTER,
+                  );
+                }
               }
 
               if (req.listenerCount("response") <= 1) {
@@ -408,8 +412,8 @@ export class FetchInstrumentation implements Instrumentation {
                 } else {
                   status = { code: SpanStatusCode.ERROR };
                 }
-                span.setStatus(status);
                 if (span.isRecording()) {
+                  span.setStatus(status);
                   if (res.headers["content-length"]) {
                     span.setAttribute(
                       SemanticAttributes.HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED,
@@ -539,18 +543,22 @@ export class FetchInstrumentation implements Instrumentation {
           headers: req.headers,
         });
         const duration = Date.now() - startTime;
-        span.setAttribute(SemanticAttributes.HTTP_STATUS_CODE, res.status);
-        span.setAttribute("http.response_time", duration);
-        if (attributesFromResponseHeaders) {
-          headersToAttributes(
-            span,
-            attributesFromResponseHeaders,
-            res.headers,
-            FETCH_HEADERS_GETTER,
-          );
-        }
-        if (res.status >= 500) {
-          onError(span, `Status: ${res.status} (${res.statusText})`);
+        // The span has already ended if its root span ended before the
+        // response arrived.
+        if (span.isRecording()) {
+          span.setAttribute(SemanticAttributes.HTTP_STATUS_CODE, res.status);
+          span.setAttribute("http.response_time", duration);
+          if (attributesFromResponseHeaders) {
+            headersToAttributes(
+              span,
+              attributesFromResponseHeaders,
+              res.headers,
+              FETCH_HEADERS_GETTER,
+            );
+          }
+          if (res.status >= 500) {
+            onError(span, `Status: ${res.status} (${res.statusText})`);
+          }
         }
 
         // Flush body, but non-blocking.
@@ -572,14 +580,16 @@ export class FetchInstrumentation implements Instrumentation {
               }
             },
           );
-        } else {
+        } else if (span.isRecording()) {
           span.end();
         }
 
         return res;
       } catch (e) {
-        onError(span, e);
-        span.end();
+        if (span.isRecording()) {
+          onError(span, e);
+          span.end();
+        }
         throw e;
       }
     };
